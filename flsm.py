@@ -12,7 +12,6 @@ PREFIJO_POR_CLASE = {"A": 8, "B": 16, "C": 24}
 CANTIDAD_MINIMA_SUBREDES = 4
 CANTIDAD_MAXIMA_SUBREDES = 8
 
-
 #CLASIFICACIÓN
 
 def detectar_clase(primer_octeto):
@@ -35,15 +34,17 @@ def describir_rechazo(primer_octeto):
     if primer_octeto == 127:
         return "las direcciones 127.x.x.x son de loopback"
     if 224 <= primer_octeto <= 239:
-        return "clase D: direcciones de multicast."
-    return "clase E: direcciones experimentales."
+        return "clase D: direcciones de multicast"
+    return "clase E: direcciones experimentales"
 
 
 # ENTRADA DE DATOS
 
+#funcion que pide la dirección IP hasta que sea válida y de clase A, B o C
 def pedir_direccion_flsm():
     """pide la IP hasta que sea válida y de clase A, B o C.
     devuelve (octetos, clase)"""
+    #bucle que pide la dirección IP hasta que sea válida y de clase A, B o C
     while True:
         texto_ip = input("dirección IPv4 (ej. 192.168.10.0): ")
         octetos = validar_ipv4(texto_ip)
@@ -56,13 +57,14 @@ def pedir_direccion_flsm():
         clase = detectar_clase(octetos[0])
         if clase is None:
             print("ERROR: la dirección no corresponde a una dirección válida "
-                  "para este ejercicio.")
+                  "para este ejercicio")
             print("       " + describir_rechazo(octetos[0]))
-            print("       solo se permiten direcciones de clase A, B o C.\n")
+            print("       solo se permiten direcciones de clase A, B o C\n")
             continue
 
         return octetos, clase
-
+    
+#funcion que pide la cantidad de subredes hasta recibir un entero de 4 a 8
 def pedir_cantidad_subredes_flsm():
     """pide la cantidad de subredes hasta recibir un entero de 4 a 8"""
     while True:
@@ -70,9 +72,9 @@ def pedir_cantidad_subredes_flsm():
         cantidad = convertir_a_entero(texto)
 
         if cantidad is None:
-            print("ERROR: Debe ingresar un número entero (sin decimales ni letras).\n")
+            print("ERROR: Debe ingresar un número entero (sin decimales ni letras)\n")
         elif cantidad < CANTIDAD_MINIMA_SUBREDES or cantidad > CANTIDAD_MAXIMA_SUBREDES:
-            print("ERROR: La cantidad debe estar entre 4 y 8.\n")
+            print("ERROR: La cantidad debe estar entre 4 y 8\n")
         else:
             return cantidad
 
@@ -86,23 +88,27 @@ def generar_subredes_flsm(red_base_entera, nuevo_prefijo, cantidad_solicitada):
     direcciones_por_subred = 2 ** bits_host
     subredes = []
 
+    #bucle para generar cada subred, calculando red, primera IP, última IP y broadcast
     for indice in range(cantidad_solicitada):
         direccion_red = red_base_entera + indice * direcciones_por_subred
         direccion_broadcast = direccion_red + direcciones_por_subred - 1
         subredes.append({
             "numero": indice + 1,
             "red": direccion_red,
-            "primera_ip": direccion_red + 1,          # primera tras el network ID
-            "ultima_ip": direccion_broadcast - 1,     # última antes del broadcast
+            "primera_ip": direccion_red + 1,          #primera tras el network ID
+            "ultima_ip": direccion_broadcast - 1,     #última antes del broadcast
             "broadcast": direccion_broadcast,
         })
+    #retornar la lista de subredes generadas
     return subredes
 
 
 # SALIDA
-
+"""#funcion que muestra un resumen de la operación FLSM, con clase, máscara, red base,
+cantidad de subredes, bits prestados, nueva máscara y hosts por subred"""
 def mostrar_resumen_flsm(clase, prefijo_original, cantidad_solicitada,
                          bits_prestados, nuevo_prefijo, red_base_entera):
+    #calcula bits de host y direcciones por subred, y muestra un resumen de la operación
     bits_host = BITS_IPV4 - nuevo_prefijo
     direcciones_por_subred = 2 ** bits_host
 
@@ -122,6 +128,7 @@ def mostrar_resumen_flsm(clase, prefijo_original, cantidad_solicitada,
     print(f"Hosts útiles por subred: {calcular_hosts_utilizables(bits_host)}"
           "  (se restan Network ID y Broadcast)")
 
+#funcion que muestra el detalle de cada subred generada, con red, primera IP, última IP y broadcast
 def mostrar_detalle_subredes(subredes):
     print("\n" + "-" * 40)
     print("DETALLE DE SUBREDES")
@@ -134,12 +141,12 @@ def mostrar_detalle_subredes(subredes):
         print(f"Broadcast: {entero_a_ip(subred['broadcast'])}")
 
 # PROGRAMA DE LA OPCIÓN FLSM
-
 def ejecutar_flsm():
     print("\n" + "=" * 40)
     print("SUBNETTING FLSM")
     print("=" * 40 + "\n")
 
+    #pedir la dirección IP y la cantidad de subredes al usuario
     octetos, clase = pedir_direccion_flsm()
     cantidad_solicitada = pedir_cantidad_subredes_flsm()
 

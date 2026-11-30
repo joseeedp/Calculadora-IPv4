@@ -21,16 +21,16 @@ def main():
 
         if opcion == "1":
             ejecutar_flsm()
-            input("\ndigite Enter para volver al menú...")
+            input("\ndigite Enter para volver al menú")
         elif opcion == "2":
             ejecutar_vlsm()
-            input("\ndigite Enter para volver al menú...")
+            input("\ndigite Enter para volver al menú")
         elif opcion == "3":
-            print("\nGracias por preferirnos.")
+            print("\nhasta luego")
             break
         #else en caso de que el usuario ingrese una opción no válida
         else:
-            print("\nERROR: Opción no válida. Elija 1, 2 o 3.")
+            print("\nERROR: Opción no válida. Digite 1, 2 o 3")
 
 #funcion principal en la que se usa if 
 if __name__ == "__main__":
