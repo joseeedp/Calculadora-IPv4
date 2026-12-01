@@ -1,151 +1,355 @@
-# Parte 2: Subnetting VLSM (Variable Length Subnet Mask). Cada subred recibe solo el bloque que necesita.
+"""Parte 2. VLSM (Variable Length Subnet Mask): máscara de longitud variable.
 
-"""Cada requerimiento es un diccionario:
-"nombre": nombre de la subred (texto)
-"hosts":  hosts solicitados (entero)
-y luego se le agregan "prefijo", "direcciones_totales"
-y "hosts_disponibles"""
+Cada subred recibe el bloque más pequeño que cubre los hosts pedidos.
+Ese bloque siempre es una potencia de 2, porque tiene que alinearse
+a una máscara. Se asigna primero la subred que más hosts pide: si una
+subred grande quedara para el final, su dirección de red podría caer
+en un número que no es múltiplo de su tamaño y el rango no sería válido.
+"""
 
-#funciones de utilidad para VLSM
 from utilidades_ipv4 import (
-    validar_ipv4, convertir_a_entero, ip_a_entero, entero_a_ip,
-    prefijo_a_mascara, calcular_direccion_red,
-    calcular_bits_para_cantidad, calcular_hosts_utilizables, BITS_IPV4
+    ANCHO_LINEA,
+    BITS_IPV4,
+    HOSTS_MAXIMOS_EN_IPV4,
+    calcular_bits_para_cantidad,
+    calcular_broadcast,
+    calcular_direccion_red,
+    calcular_hosts_utilizables,
+    convertir_a_entero,
+    describir_rechazo,
+    detectar_clase,
+    entero_a_ip,
+    formatear_red,
+    imprimir_ficha,
+    imprimir_subtitulo,
+    imprimir_titulo,
+    ip_a_entero,
+    prefijo_a_mascara,
+    preguntar_si_no,
+    solicitar_entero,
+    validar_ipv4,
 )
 
-#ENTRADA Y VALIDACIÓN
-#funcion que pide la red base con CIDR (ej.
+
+# ---------------------------------------------------------------------------
+# Entrada
+# ---------------------------------------------------------------------------
+
+def interpretar_red_base(texto):
+    """Revisa una red CIDR sin preguntar nada. La usan la consola y la web.
+
+    CIDR (Classless Inter-Domain Routing): el número tras la barra es
+    el prefijo, o sea cuántos bits identifican a la red.
+    Devuelve ok, la red como entero y el prefijo, o un mensaje de error.
+    """
+    texto = texto.strip()
+    if "/" not in texto:
+        return {"ok": False, "completo": False, "mensaje": ""}
+
+    partes = texto.split("/")
+    if len(partes) != 2 or partes[0] == "" or partes[1].strip() == "":
+        return {
+            "ok": False,
+            "completo": True,
+            "mensaje": "Use el formato IP/prefijo, por ejemplo 192.168.10.0/24.",
+        }
+
+    octetos = validar_ipv4(partes[0])
+    if octetos is None:
+        if partes[0].count(".") < 3:
+            return {"ok": False, "completo": False, "mensaje": ""}
+        return {
+            "ok": False,
+            "completo": True,
+            "mensaje": "La dirección IPv4 no es válida. Use cuatro octetos de 0 a 255.",
+        }
+
+    prefijo_cidr = convertir_a_entero(partes[1])
+    # /31 y /32 no sirven con la fórmula del curso (2^h - 2):
+    # /31 deja 0 hosts útiles y /32 no llega ni a red y broadcast.
+    if prefijo_cidr is None or prefijo_cidr > 30:
+        return {
+            "ok": False,
+            "completo": True,
+            "mensaje": (
+                "El prefijo debe ser un entero entre 0 y 30. "
+                "Con /31 o /32 la fórmula 2^h - 2 no deja hosts útiles."
+            ),
+        }
+
+    primer_octeto = octetos[0]
+    clase = detectar_clase(primer_octeto)
+    if clase is None:
+        return {
+            "ok": False,
+            "completo": True,
+            "mensaje": "La red base debe ser una dirección de clase A, B o C. "
+            + describir_rechazo(primer_octeto),
+        }
+
+    direccion_entera = ip_a_entero(octetos)
+    red_real = calcular_direccion_red(direccion_entera, prefijo_cidr)
+    if direccion_entera != red_real:
+        return {
+            "ok": False,
+            "completo": True,
+            "mensaje": (
+                f"{entero_a_ip(direccion_entera)} no es la dirección de red de /{prefijo_cidr}. "
+                f"La red correcta sería {formatear_red(red_real, prefijo_cidr)}."
+            ),
+        }
+
+    return {
+        "ok": True,
+        "completo": True,
+        "red_entera": direccion_entera,
+        "prefijo": prefijo_cidr,
+        "clase": clase,
+        "red": formatear_red(direccion_entera, prefijo_cidr),
+    }
+
+
 def pedir_red_base():
-    """Pide la red base con CIDR (ej. 192.168.10.0/24).
-    Devuelve (red_base_entera, prefijo_cidr)."""
-    #bucle que pide la red base hasta que sea válida
+    """Pide la red base en notación CIDR, por ejemplo 192.168.10.0/24.
+
+    Comprueba el formato, que el prefijo deje hosts útiles, que la
+    dirección sea de clase A, B o C, y que sea la dirección de red
+    de ese prefijo (no una IP de host).
+    Devuelve (red_base_entera, prefijo_cidr).
+    """
     while True:
-        texto = input("Dirección de red base con CIDR (ej. 192.168.10.0/24): ").strip()
-        partes = texto.split("/")
-
-        if len(partes) != 2:
-            print("ERROR: Use el formato IP/prefijo, por ejemplo 192.168.10.0/24\n")
+        texto = input("Red base con CIDR (ejemplo 192.168.10.0/24): ").strip()
+        resultado = interpretar_red_base(texto)
+        if not resultado["ok"]:
+            mensaje = resultado["mensaje"] or (
+                "Use el formato IP/prefijo, por ejemplo 192.168.10.0/24."
+            )
+            print("ERROR: " + mensaje)
+            print()
             continue
+        return resultado["red_entera"], resultado["prefijo"]
 
-        octetos = validar_ipv4(partes[0])
-        if octetos is None:
-            print("ERROR: La dirección IPv4 no es válida.\n")
-            continue
 
-        prefijo_cidr = convertir_a_entero(partes[1])
-        if prefijo_cidr is None or prefijo_cidr > 32:
-            print("ERROR: El prefijo CIDR debe ser un entero entre 0 y 32\n")
-            continue
+def pedir_requerimientos():
+    """Pide cuántas subredes se van a crear y, de cada una, nombre y hosts.
 
-        #la IP debe ser el Network ID de su propio prefijo
-        direccion_entera = ip_a_entero(octetos)
-        red_real = calcular_direccion_red(direccion_entera, prefijo_cidr)
-        if direccion_entera != red_real:
-            print(f"ERROR: Esa dirección no es una red con /{prefijo_cidr}. "
-                  f"El Network ID correcto sería {entero_a_ip(red_real)}/{prefijo_cidr}.\n")
-            continue
+    Cada requerimiento queda como un diccionario con "nombre" y "hosts".
+    El nombre no puede repetirse: si se repite, el reporte se vuelve ambiguo.
+    Los hosts tienen que ser un entero de 1 a 2^32 - 2.
+    """
+    cantidad_subredes = solicitar_entero(
+        "Cantidad de subredes a crear (1 a 32): ",
+        minimo=1,
+        maximo=32,
+    )
 
-        return direccion_entera, prefijo_cidr
-
-#funcion que pide la cantidad de subredes requeridas
-def pedir_cantidad_requerimientos():
-    """Pide la cantidad de subredes requeridas. Debe ser un entero mayor o igual a 1."""
-    #bucle que pide la cantidad de subredes hasta que sea un entero mayor o igual a 1
-    while True:
-        cantidad = convertir_a_entero(input("Cantidad de subredes: "))
-        if cantidad is None or cantidad < 1:
-            print("ERROR: Debe ser un entero mayor o igual a 1.\n")
-        else:
-            return cantidad
-
-#funcion que pide los requerimientos de cada subred (nombre y hosts)
-def pedir_requerimientos(cantidad_subredes):
-    """Pide nombre y hosts de cada subred. Devuelve la lista de diccionarios."""
     requerimientos = []
-    #bucle que pide nombre y hosts de cada subred
+    nombres_usados = []
+
     for numero in range(1, cantidad_subredes + 1):
         print(f"\nSubred {numero}:")
 
-        nombre = input("  Nombre de subred: ").strip()
-        while nombre == "":
-            print("  ERROR: El nombre no puede estar vacío.")
-            nombre = input("  Nombre de subred: ").strip()
+        while True:
+            nombre = input("  Nombre (ejemplo Ventas): ").strip()
+            if nombre == "":
+                print("  ERROR: el nombre no puede estar vacío.")
+                continue
+            if nombre.casefold() in nombres_usados:
+                print("  ERROR: ya existe una subred con ese nombre.")
+                continue
+            nombres_usados.append(nombre.casefold())
+            break
 
-        cantidad_hosts = convertir_a_entero(input("  Cantidad de hosts: "))
-        while cantidad_hosts is None or cantidad_hosts < 1:
-            print("  ERROR: Los hosts deben ser un entero mayor que 0.")
-            cantidad_hosts = convertir_a_entero(input("  Cantidad de hosts: "))
+        while True:
+            cantidad_hosts = convertir_a_entero(input("  Hosts requeridos: "))
+            if cantidad_hosts is None:
+                print("  ERROR: ingrese un número entero, sin decimales, signos ni letras.")
+                continue
+            if cantidad_hosts < 1:
+                print("  ERROR: los hosts deben ser un entero mayor que 0.")
+                continue
+            if cantidad_hosts > HOSTS_MAXIMOS_EN_IPV4:
+                print("  ERROR: ninguna subred IPv4 puede pedir más de 2^32 - 2 hosts.")
+                continue
+            break
 
-        requerimientos.append({"nombre": nombre, "hosts": cantidad_hosts})
+        requerimientos.append({
+            "nombre": nombre,
+            "hosts": cantidad_hosts,
+        })
+
     return requerimientos
 
 
-#ALGORITMO VLSM
-#funcion que devuelve la cantidad de hosts utilizables en un bloque
+def interpretar_requerimientos(lista):
+    """Revisa la lista de subredes que llega desde la interfaz web.
+
+    Cada elemento trae nombre y hosts. El nombre no puede ir vacío ni
+    repetirse. Los hosts son un entero de 1 a 2^32 - 2.
+    """
+    if not isinstance(lista, list) or len(lista) < 1:
+        return {"ok": False, "mensaje": "Agregue al menos una subred."}
+    if len(lista) > 32:
+        return {"ok": False, "mensaje": "Un plan admite como máximo 32 subredes."}
+
+    requerimientos = []
+    nombres_usados = []
+    for item in lista:
+        if not isinstance(item, dict):
+            return {"ok": False, "mensaje": "Hay una subred con datos incompletos."}
+
+        nombre = str(item.get("nombre", "")).strip()
+        if nombre == "":
+            return {"ok": False, "mensaje": "Cada subred necesita un nombre."}
+        if len(nombre) > 40:
+            return {"ok": False, "mensaje": "Use nombres de hasta 40 caracteres."}
+        if nombre.casefold() in nombres_usados:
+            return {"ok": False, "mensaje": f"El nombre «{nombre}» está repetido."}
+
+        cantidad_hosts = convertir_a_entero(str(item.get("hosts", "")).strip())
+        if cantidad_hosts is None:
+            return {
+                "ok": False,
+                "mensaje": f"Los hosts de {nombre} deben ser un entero, sin decimales ni letras.",
+            }
+        if cantidad_hosts < 1:
+            return {"ok": False, "mensaje": f"Los hosts de {nombre} deben ser mayores que 0."}
+        if cantidad_hosts > HOSTS_MAXIMOS_EN_IPV4:
+            return {
+                "ok": False,
+                "mensaje": f"{nombre} pide más hosts de los que caben en IPv4 (2^32 - 2).",
+            }
+
+        nombres_usados.append(nombre.casefold())
+        requerimientos.append({"nombre": nombre, "hosts": cantidad_hosts})
+
+    return {"ok": True, "requerimientos": requerimientos}
+
+
+# ---------------------------------------------------------------------------
+# Cálculo
+# ---------------------------------------------------------------------------
+
 def obtener_hosts(requerimiento):
-    """Clave de ordenamiento: cantidad de hosts del requerimiento."""
+    """Clave para ordenar: los hosts que se pidieron, no los del bloque ya redondeado."""
     return requerimiento["hosts"]
 
-#funcion que ordena los requerimientos de mayor a menor cantidad de hosts
+
 def ordenar_requerimientos(requerimientos):
-    """Ordena de mayor a menor cantidad de hosts. Se asignan primero
-    los bloques grandes para que cada bloque quede alineado a su
-    tamaño y no se desperdicien direcciones entre bloques."""
+    """Ordena de mayor a menor cantidad de hosts.
+
+    Se asignan primero los bloques grandes para que cada uno empiece
+    en un múltiplo de su tamaño. Si dos subredes piden lo mismo, se
+    conserva el orden en que se escribieron (el ordenamiento es estable).
+    """
     return sorted(requerimientos, key=obtener_hosts, reverse=True)
 
-#funcion que calcula el prefijo necesario para una cantidad de hosts
-def calcular_prefijo_vlsm(hosts_solicitados):
-    """Calcula el prefijo necesario para una cantidad de hosts:
-    direcciones = hosts + 2 (Network ID y Broadcast);
-    bits_host = menor n con 2^n >= direcciones; prefijo = 32 - bits_host."""
+
+def calcular_prefijo_optimo(hosts_solicitados):
+    """Prefijo más ajustado que cumple 2^h - 2 >= hosts solicitados.
+
+    Al sumar 2 se reservan la dirección de red y la de broadcast.
+    h es el menor entero con 2^h >= hosts + 2.
+    El prefijo es 32 - h: mientras más bits de host, más corto es el prefijo
+    y más grande es el bloque.
+
+    Devuelve None si h no cabe entre 2 y 32. Con hosts entre 1 y 2^32 - 2
+    eso no ocurre; la comprobación evita un prefijo negativo si algún
+    dato se saltara la validación.
+    """
     direcciones_necesarias = hosts_solicitados + 2
     bits_host = calcular_bits_para_cantidad(direcciones_necesarias)
+
+    if bits_host < 2 or bits_host > BITS_IPV4:
+        return None
+
     return BITS_IPV4 - bits_host
 
-#funcion que calcula el tamaño de bloque y hosts disponibles para cada requerimiento
-def calcular_tamano_bloques(requerimientos_ordenados):
-    """Agrega a cada requerimiento su prefijo, tamaño de bloque y hosts reales."""
-    for requerimiento in requerimientos_ordenados:
-        prefijo_cidr = calcular_prefijo_vlsm(requerimiento["hosts"])
-        bits_host = BITS_IPV4 - prefijo_cidr
-        requerimiento["prefijo"] = prefijo_cidr
-        requerimiento["direcciones_totales"] = 2 ** bits_host
-        requerimiento["hosts_disponibles"] = calcular_hosts_utilizables(bits_host)
 
-#funcion que valida si los requerimientos caben en la red base
-def validar_capacidad(requerimientos_ordenados, prefijo_base):
+def completar_bloques(requerimientos_ordenados):
+    """Agrega a cada subred su prefijo, el tamaño del bloque y los hosts reales.
+
+    El tamaño no es hosts + 2, sino la potencia de 2 que lo cubre.
+    Ejemplo: 28 hosts necesitan 30 direcciones, y 30 se redondea a 32.
+    Hay que reservar 32, no 30. Si se sumaran solo los hosts + 2,
+    el plan podría parecer que cabe y después no entrar en la red.
+    """
+    completos = []
+
+    for requerimiento in requerimientos_ordenados:
+        prefijo = calcular_prefijo_optimo(requerimiento["hosts"])
+        if prefijo is None:
+            return None
+
+        bits_host = BITS_IPV4 - prefijo
+        completos.append({
+            "nombre": requerimiento["nombre"],
+            "hosts": requerimiento["hosts"],
+            "prefijo": prefijo,
+            "bits_host": bits_host,
+            "direcciones_totales": 2 ** bits_host,
+            "hosts_disponibles": calcular_hosts_utilizables(bits_host),
+        })
+
+    return completos
+
+
+def evaluar_capacidad(requerimientos, prefijo_base):
     """Comprueba que la suma de los bloques quepa en la red base.
-    Devuelve (cabe, direcciones_necesarias, capacidad_base)."""
+
+    Se suman las direcciones del bloque ya redondeado (red, hosts y
+    broadcast). Devuelve un diccionario con el resultado y las subredes
+    que, incluso solas, son más grandes que la red base.
+    """
     capacidad_base = 2 ** (BITS_IPV4 - prefijo_base)
     direcciones_necesarias = 0
-    for requerimiento in requerimientos_ordenados:
-        direcciones_necesarias += requerimiento["direcciones_totales"]
-    return direcciones_necesarias <= capacidad_base, direcciones_necesarias, capacidad_base
+    demasiado_grandes = []
 
-#funcion que genera las subredes VLSM a partir de los requerimientos ordenados y la red base
-def generar_subredes_vlsm(requerimientos_ordenados, red_base_entera, prefijo_base):
-    """Asigna los bloques en secuencia. Cada bloque empieza donde
-    terminó el anterior (siguiente = broadcast anterior + 1).
-    Devuelve la lista de subredes, o None si alguna asignación sale
-    del bloque base o no queda alineada."""
-    broadcast_base = red_base_entera + 2 ** (BITS_IPV4 - prefijo_base) - 1
+    for requerimiento in requerimientos:
+        direcciones_necesarias = direcciones_necesarias + requerimiento["direcciones_totales"]
+        if requerimiento["direcciones_totales"] > capacidad_base:
+            demasiado_grandes.append(requerimiento)
+
+    return {
+        "cabe": direcciones_necesarias <= capacidad_base,
+        "direcciones_necesarias": direcciones_necesarias,
+        "capacidad_base": capacidad_base,
+        "demasiado_grandes": demasiado_grandes,
+    }
+
+
+def generar_subredes_vlsm(requerimientos, red_base_entera, prefijo_base):
+    """Asigna los bloques uno detrás de otro, sin huecos y sin solapes.
+
+    El siguiente bloque empieza en broadcast_anterior + 1.
+    Hay dos controles:
+    1. El broadcast del bloque no puede pasar del broadcast de la red base.
+    2. La dirección de red tiene que ser múltiplo del tamaño del bloque.
+       Un /26 (64 direcciones) solo puede empezar en .0, .64, .128 o .192.
+       Si no se cumple, devolver None: ese rango no es una subred válida.
+
+    Con el orden de mayor a menor y una red base bien alineada, el
+    segundo control no debería fallar. Se deja porque detecta un plan
+    mal armado antes de imprimir direcciones que se pisan.
+    """
+    broadcast_base = calcular_broadcast(red_base_entera, prefijo_base)
     siguiente_direccion = red_base_entera
     subredes = []
 
-#funcion que genera las subredes VLSM a partir de los requerimientos ordenados y la red base
-    for requerimiento in requerimientos_ordenados:
+    for requerimiento in requerimientos:
         tamano_bloque = requerimiento["direcciones_totales"]
         direccion_red = siguiente_direccion
-        direccion_broadcast = direccion_red + tamano_bloque - 1
 
-        #Control 1: el bloque no puede salirse de la red base
-        if direccion_broadcast > broadcast_base:
-            return None
-        #Control 2: un Network ID debe ser múltiplo del tamaño de su bloque
+        # Control de alineación: los bits de host de esta máscara deben estar en 0.
         if direccion_red % tamano_bloque != 0:
             return None
 
-        #Agregar la subred a la lista de subredes
+        direccion_broadcast = calcular_broadcast(direccion_red, requerimiento["prefijo"])
+
+        # Control de cupo: el bloque tiene que terminar dentro de la red base.
+        if direccion_broadcast > broadcast_base:
+            return None
+
         subredes.append({
             "nombre": requerimiento["nombre"],
             "hosts_solicitados": requerimiento["hosts"],
@@ -157,108 +361,234 @@ def generar_subredes_vlsm(requerimientos_ordenados, red_base_entera, prefijo_bas
             "ultima_ip": direccion_broadcast - 1,
             "broadcast": direccion_broadcast,
         })
+
+        # Sin huecos: la próxima red es la dirección que sigue al broadcast.
         siguiente_direccion = direccion_broadcast + 1
 
     return subredes
 
-#funcion que verifica si las subredes generadas se solapan
-def verificar_solapamientos(subredes):
-    """Compara cada par de subredes. Dos bloques se solapan si
-    cada uno empieza antes de que el otro termine."""
+
+def rangos_sin_solaparse(subredes):
+    """True si ningún par de bloques comparte direcciones.
+
+    Dos rangos se pisan cuando cada uno empieza antes de que el otro
+    termine. Se compara cada par (i, j) una sola vez.
+    """
     for i in range(len(subredes)):
         for j in range(i + 1, len(subredes)):
-            if (subredes[i]["red"] <= subredes[j]["broadcast"] and
-                    subredes[j]["red"] <= subredes[i]["broadcast"]):
+            empieza_antes_del_fin = subredes[i]["red"] <= subredes[j]["broadcast"]
+            el_otro_empieza_antes = subredes[j]["red"] <= subredes[i]["broadcast"]
+            if empieza_antes_del_fin and el_otro_empieza_antes:
                 return False
     return True
 
 
-# SALIDA
+def resumir_bloque(subredes, red_base_entera, prefijo_base):
+    """Totales del enunciado: direcciones del bloque, asignadas y libres.
 
-#funcion que muestra el orden de asignación de subredes
-def mostrar_orden(requerimientos_ordenados):
-    print("\nOrden de asignación (mayor a menor):")
-    for posicion, requerimiento in enumerate(requerimientos_ordenados, start=1):
-        print(f"  {posicion}. {requerimiento['nombre']}: {requerimiento['hosts']} hosts "
-              f"+ 2 = {requerimiento['hosts'] + 2} direcciones -> "
-              f"bloque de {requerimiento['direcciones_totales']} (/{requerimiento['prefijo']})")
-
-"""funcion que muestra el resultado de la operación VLSM, con nombre de subred, hosts solicitados,
-hosts disponibles, direcciones totales, red, máscara, primera IP, última IP y broadcast"""
-def mostrar_resultado_vlsm(subredes):
-    print("\n" + "=" * 40)
-    print("RESULTADO VLSM")
-    print("=" * 40)
-    for subred in subredes:
-        print(f"\nSubred: {subred['nombre']}")
-        print(f"Hosts solicitados: {subred['hosts_solicitados']}")
-        print(f"Hosts disponibles: {subred['hosts_disponibles']}")
-        print(f"Direcciones totales: {subred['direcciones_totales']}")
-        print(f"Red: {entero_a_ip(subred['red'])}/{subred['prefijo']}")
-        print(f"Máscara: {prefijo_a_mascara(subred['prefijo'])}")
-        print(f"Inicio: {entero_a_ip(subred['primera_ip'])}")
-        print(f"Fin: {entero_a_ip(subred['ultima_ip'])}")
-        print(f"Broadcast: {entero_a_ip(subred['broadcast'])}")
-
-"""funcion que muestra un resumen del bloque base, con red base, direcciones
-totales, asignadas, reservadas, libres y próxima dirección libre"""
-def mostrar_resumen_vlsm(subredes, red_base_entera, prefijo_base):
+    También separa, dentro de lo asignado, lo reservado (red y broadcast),
+    lo que sí se puede usar y lo que sobra dentro del bloque. Ese sobrante
+    no se puede prestar a otra subred: el bloque ya quedó cerrado.
+    """
     total_bloque = 2 ** (BITS_IPV4 - prefijo_base)
     asignadas = 0
-    hosts_utilizables = 0
+    hosts_disponibles = 0
+    hosts_solicitados = 0
+
     for subred in subredes:
-        asignadas += subred["direcciones_totales"]
-        hosts_utilizables += subred["hosts_disponibles"]
-    reservadas = 2 * len(subredes)   # un Network ID y un Broadcast por subred
+        asignadas = asignadas + subred["direcciones_totales"]
+        hosts_disponibles = hosts_disponibles + subred["hosts_disponibles"]
+        hosts_solicitados = hosts_solicitados + subred["hosts_solicitados"]
+
+    # Dos direcciones reservadas por cada subred: red y broadcast.
+    reservadas = 2 * len(subredes)
     libres = total_bloque - asignadas
+    sobrantes_internos = hosts_disponibles - hosts_solicitados
 
-    print("\n" + "=" * 40)
-    print("RESUMEN DEL BLOQUE")
-    print("=" * 40)
-    print(f"\nRed base: {entero_a_ip(red_base_entera)}/{prefijo_base}")
-    print(f"Direcciones totales del bloque: {total_bloque}")
-    print(f"Direcciones asignadas a bloques: {asignadas}")
-    print(f"  - Reservadas (Network ID + Broadcast): {reservadas}")
-    print(f"  - Hosts utilizables: {hosts_utilizables}")
-    print(f"Direcciones libres restantes: {libres}")
-    if libres > 0:
-        print(f"Próxima dirección libre: {entero_a_ip(subredes[-1]['broadcast'] + 1)}")
+    primera_libre = None
+    ultima_libre = None
+    if libres > 0 and len(subredes) > 0:
+        # El espacio libre queda al final: no se abren huecos entre bloques.
+        primera_libre = subredes[-1]["broadcast"] + 1
+        ultima_libre = calcular_broadcast(red_base_entera, prefijo_base)
 
-#PROGRAMA DE LA OPCIÓN VLSM
-#funcion que ejecuta el programa de la opción VLSM
+    return {
+        "total_bloque": total_bloque,
+        "asignadas": asignadas,
+        "reservadas": reservadas,
+        "hosts_disponibles": hosts_disponibles,
+        "hosts_solicitados": hosts_solicitados,
+        "sobrantes_internos": sobrantes_internos,
+        "libres": libres,
+        "primera_libre": primera_libre,
+        "ultima_libre": ultima_libre,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Salida
+# ---------------------------------------------------------------------------
+
+def mostrar_calculo_vlsm(requerimientos, red_base_entera, prefijo_base, capacidad):
+    """Muestra el orden, el prefijo de cada subred y si la suma cabe."""
+    imprimir_subtitulo("CÁLCULO DEL PREFIJO ÓPTIMO (de mayor a menor)")
+
+    for posicion, requerimiento in enumerate(requerimientos, start=1):
+        bits_host = requerimiento["bits_host"]
+        hosts = requerimiento["hosts"]
+        # El tamaño anterior (la mitad) es el que se descartó por quedarse corto.
+        hosts_del_bloque_anterior = 2 ** (bits_host - 1) - 2
+
+        print(f"{posicion}. {requerimiento['nombre']}")
+        print(f"   Hosts solicitados: {hosts}")
+        print(f"   2^h - 2 >= {hosts}")
+        print(f"   Con h = {bits_host - 1} hay {hosts_del_bloque_anterior} hosts útiles: no alcanza.")
+        print(f"   Con h = {bits_host} hay {requerimiento['hosts_disponibles']} hosts útiles: sí alcanza.")
+        print(f"   Prefijo: /{requerimiento['prefijo']}    "
+              f"Máscara: {prefijo_a_mascara(requerimiento['prefijo'])}")
+        print(f"   Bloque reservado: {requerimiento['direcciones_totales']} direcciones "
+              f"(red + hosts + broadcast).")
+        print()
+
+    partes_suma = []
+    total = 0
+    for requerimiento in requerimientos:
+        partes_suma.append(str(requerimiento["direcciones_totales"]))
+        total = total + requerimiento["direcciones_totales"]
+
+    print("Comprobación de capacidad:")
+    print(f"  Red base: {formatear_red(red_base_entera, prefijo_base)}")
+    print(f"  Capacidad: 2^({BITS_IPV4}-{prefijo_base}) = {capacidad} direcciones.")
+    if len(partes_suma) == 1:
+        print(f"  Suma de bloques: {total}.")
+    else:
+        print(f"  Suma de bloques: {' + '.join(partes_suma)} = {total}.")
+
+    if total <= capacidad:
+        print(f"  {total} <= {capacidad}: los requerimientos caben en la red base.")
+    else:
+        print(f"  ERROR: {total} > {capacidad}: no caben en la red base.")
+
+
+def mostrar_reporte_vlsm(subredes):
+    """Reporte por subred con los campos que pide el enunciado."""
+    imprimir_subtitulo("REPORTE POR SUBRED")
+
+    for numero, subred in enumerate(subredes, start=1):
+        imprimir_ficha([
+            ("Subred", f"{numero}. {subred['nombre']}"),
+            ("Hosts solicitados", str(subred["hosts_solicitados"])),
+            ("Hosts disponibles", str(subred["hosts_disponibles"])),
+            ("Direcciones del bloque", str(subred["direcciones_totales"])),
+            ("Red asignada", formatear_red(subred["red"], subred["prefijo"])),
+            ("Máscara", f"{prefijo_a_mascara(subred['prefijo'])} (/{subred['prefijo']})"),
+            ("Primera IP utilizable", entero_a_ip(subred["primera_ip"])),
+            ("Última IP utilizable", entero_a_ip(subred["ultima_ip"])),
+            ("Dirección de broadcast", entero_a_ip(subred["broadcast"])),
+        ])
+
+
+def mostrar_resumen_vlsm(resumen, red_base_entera, prefijo_base):
+    """Totales del bloque: capacidad, lo asignado y lo que sigue libre."""
+    imprimir_subtitulo("RESUMEN DEL BLOQUE")
+    print(f"Red base: {formatear_red(red_base_entera, prefijo_base)}")
+    print()
+    campos = [
+        ("Direcciones totales del bloque", resumen["total_bloque"]),
+        ("Direcciones asignadas", resumen["asignadas"]),
+        ("  Reservadas (red + broadcast)", resumen["reservadas"]),
+        ("  Hosts disponibles", resumen["hosts_disponibles"]),
+        ("  Hosts solicitados", resumen["hosts_solicitados"]),
+        ("  Sobrantes dentro de los bloques", resumen["sobrantes_internos"]),
+        ("Direcciones libres restantes", resumen["libres"]),
+    ]
+    ancho = 0
+    for etiqueta, _valor in campos:
+        if len(etiqueta) > ancho:
+            ancho = len(etiqueta)
+    for etiqueta, valor in campos:
+        print(f"{etiqueta.ljust(ancho)} : {valor}")
+
+    if resumen["libres"] > 0:
+        rango_libre = (f"{entero_a_ip(resumen['primera_libre'])} a "
+                       f"{entero_a_ip(resumen['ultima_libre'])}")
+        print(f"{'Rango todavía sin asignar'.ljust(ancho)} : {rango_libre}")
+    else:
+        print("No quedan direcciones libres en la red base.")
+
+    if resumen["sobrantes_internos"] > 0:
+        print("El sobrante interno no se puede ceder: ese bloque ya tiene máscara fija.")
+
+
+def ofrecer_reintento():
+    """Pregunta si se vuelven a cargar los datos. False vuelve al menú."""
+    return preguntar_si_no("\n¿Desea ingresar los datos de nuevo? (s/n): ")
+
+
 def ejecutar_vlsm():
-    print("\n" + "=" * 40)
-    print("SUBNETTING VLSM")
-    print("=" * 40 + "\n")
+    """Pide la red y los requerimientos, asigna los bloques y muestra el reporte.
 
-    #bucle que pide la red base y los requerimientos hasta que sean válidos
+    Si la suma no cabe, o si una asignación quedara desalineada, no imprime
+    un plan inválido: explica el motivo y ofrece cargar los datos otra vez.
+    """
+    imprimir_titulo("PARTE 2. VLSM (máscara de longitud variable)")
+    print("Cada subred recibe el bloque más pequeño que cubre sus hosts.")
+    print("Los pedidos se ordenan de mayor a menor antes de asignar.")
+    print("La suma de los bloques (ya redondeados a potencia de 2)")
+    print("no puede superar la capacidad de la red base.")
+    print("-" * ANCHO_LINEA)
+
     while True:
         red_base_entera, prefijo_base = pedir_red_base()
-        cantidad_subredes = pedir_cantidad_requerimientos()
-        requerimientos = pedir_requerimientos(cantidad_subredes)
-
-        #ordenar los requerimientos de mayor a menor cantidad de hosts y calcular el tamaño de bloque y hosts disponibles
+        requerimientos = pedir_requerimientos()
         requerimientos_ordenados = ordenar_requerimientos(requerimientos)
-        calcular_tamano_bloques(requerimientos_ordenados)
+        requerimientos_completos = completar_bloques(requerimientos_ordenados)
 
-        #validar si los requerimientos caben en la red base
-        cabe, necesarias, capacidad = validar_capacidad(requerimientos_ordenados, prefijo_base)
-        if not cabe:
-            print("\nERROR: Los requerimientos de direccionamiento superan la capacidad de la red base")
-            print(f"       Se necesitan {necesarias} direcciones y la red solo tiene {capacidad}")
-            if input("\n¿Desea ingresar los datos de nuevo? (s/n): ").strip().lower() == "s":
+        if requerimientos_completos is None:
+            print()
+            print("ERROR: alguna subred pide más direcciones de las que existen en IPv4.")
+            if ofrecer_reintento():
                 print()
                 continue
             return
 
-        # Generar subredes VLSM y verificar solapamientos
-        subredes = generar_subredes_vlsm(requerimientos_ordenados, red_base_entera, prefijo_base)
-        if subredes is None or not verificar_solapamientos(subredes):
-            print("\nERROR: No fue posible asignar las subredes sin invadir otros rangos")
+        capacidad = evaluar_capacidad(requerimientos_completos, prefijo_base)
+        mostrar_calculo_vlsm(
+            requerimientos_completos,
+            red_base_entera,
+            prefijo_base,
+            capacidad["capacidad_base"],
+        )
+
+        if not capacidad["cabe"]:
+            print()
+            for requerimiento in capacidad["demasiado_grandes"]:
+                print(f"ERROR: {requerimiento['nombre']} sola necesita "
+                      f"{requerimiento['direcciones_totales']} direcciones y la red base "
+                      f"solo tiene {capacidad['capacidad_base']}.")
+            print("No se asignó ninguna dirección, para no publicar un plan que no cabe.")
+            if ofrecer_reintento():
+                print()
+                continue
             return
 
-        #mostrar el orden de asignación, el resultado y el resumen del bloque
-        mostrar_orden(requerimientos_ordenados)
-        mostrar_resultado_vlsm(subredes)
-        mostrar_resumen_vlsm(subredes, red_base_entera, prefijo_base)
+        subredes = generar_subredes_vlsm(
+            requerimientos_completos, red_base_entera, prefijo_base
+        )
+        if subredes is None or not rangos_sin_solaparse(subredes):
+            print()
+            print("ERROR: no fue posible asignar las subredes sin salir de la red")
+            print("       o sin solapar rangos. Revise los hosts pedidos.")
+            if ofrecer_reintento():
+                print()
+                continue
+            return
+
+        mostrar_reporte_vlsm(subredes)
+        resumen = resumir_bloque(subredes, red_base_entera, prefijo_base)
+        mostrar_resumen_vlsm(resumen, red_base_entera, prefijo_base)
         return
+
+
+if __name__ == "__main__":
+    print("Para usar el menú, ejecute: python main.py")

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Calculadora de subredes IPv4</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2314241f'/%3E%3Crect x='5' y='13' width='6' height='6' fill='%23d7a15f'/%3E%3Crect x='13' y='13' width='6' height='6' fill='%23e7efe9'/%3E%3Crect x='21' y='13' width='6' height='6' fill='%23d7a15f'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/estilos.css">
+</head>
+<body>
+  <div class="aplicacion">
+    <aside class="riel">
+      <header class="marca">
+        <p class="materia">Redes I · UAH</p>
+        <h1>Calculadora de subredes</h1>
+        <p class="subtitulo">IPv4, con máscara fija o variable.</p>
+      </header>
+
+      <nav class="modos" aria-label="Método de subneteo">
+        <button type="button" class="modo activo" data-modo="flsm">
+          <span class="modo-sigla">FLSM</span>
+          <span class="modo-nombre">Longitud fija</span>
+        </button>
+        <button type="button" class="modo" data-modo="vlsm">
+          <span class="modo-sigla">VLSM</span>
+          <span class="modo-nombre">Longitud variable</span>
+        </button>
+      </nav>
+
+      <form id="formulario" class="formulario" novalidate>
+        <section id="panel-flsm">
+          <label for="direccion-flsm">Dirección IPv4</label>
+          <input id="direccion-flsm" name="direccion" autocomplete="off" spellcheck="false" placeholder="192.168.1.0" value="192.168.1.0">
+          <p id="ficha-flsm" class="ficha" aria-live="polite"></p>
+
+          <p class="etiqueta-grupo" id="etiqueta-cantidad">Cantidad de subredes</p>
+          <div class="cantidades" role="group" aria-labelledby="etiqueta-cantidad">
+            <button type="button" data-cantidad="4" class="activa">4</button>
+            <button type="button" data-cantidad="5">5</button>
+            <button type="button" data-cantidad="6">6</button>
+            <button type="button" data-cantidad="7">7</button>
+            <button type="button" data-cantidad="8">8</button>
+          </div>
+          <p class="ayuda" id="ayuda-cantidad">4 ya es potencia de 2, porque 2^2 = 4. Van a salir exactamente 4 subredes, todas del mismo tamaño.</p>
+        </section>
+
+        <section id="panel-vlsm" hidden>
+          <label for="red-vlsm">Red base con prefijo</label>
+          <input id="red-vlsm" name="red" autocomplete="off" spellcheck="false" placeholder="192.168.10.0/24" value="192.168.10.0/24">
+          <p id="ficha-vlsm" class="ficha" aria-live="polite"></p>
+
+          <div class="encabezado-filas">
+            <p class="etiqueta-grupo">Subredes pedidas</p>
+            <button type="button" id="agregar-fila" class="texto">Agregar</button>
+          </div>
+          <div id="filas" class="filas"></div>
+          <p class="ayuda">Escriba el nombre del grupo y cuántos equipos necesita. El programa los ordena solo, del más grande al más chico.</p>
+        </section>
+
+        <p id="error-formulario" class="error-formulario" role="alert"></p>
+
+        <div class="acciones">
+          <button type="submit" id="calcular" class="primario">Calcular plan</button>
+          <button type="button" id="ejemplo" class="secundario">Cargar ejemplo</button>
+        </div>
+      </form>
+
+      <footer class="pie">
+        <p>Jose Palacios · Hector Vargas</p>
+        <p>El cálculo está en Python, sin la librería ipaddress.</p>
+      </footer>
+    </aside>
+
+    <main class="lienzo" id="lienzo">
+      <div id="vacio" class="vacio">
+        <p class="materia">Si nunca ha subneteado</p>
+        <h2 id="vacio-titulo">Subredes del mismo tamaño</h2>
+        <div id="leccion-flsm" class="intro">
+          <p>Una dirección IPv4 son cuatro números, por ejemplo 192.168.1.0. El primero dice de qué clase es la red y, con eso, qué máscara trae de fábrica.</p>
+          <p>FLSM parte esa red en pedazos iguales. Usted solo dice cuántos pedazos quiere, entre 4 y 8. El programa calcula la máscara nueva y llena la tabla.</p>
+          <p>Abajo, cada número sale acompañado de una frase que dice qué es y por qué salió así, usando la dirección que usted escribió.</p>
+        </div>
+        <div id="leccion-vlsm" class="intro" hidden>
+          <p>VLSM sirve cuando los grupos no son del mismo tamaño. Ventas puede necesitar 28 equipos y Soporte solo 6. Darles a los dos el mismo pedazo desperdicia direcciones.</p>
+          <p>Usted escribe la red, por ejemplo 192.168.10.0/24, y al lado de cada nombre pone cuántos equipos hacen falta. El programa ordena del grupo más grande al más chico y a cada uno le da el bloque más pequeño donde quepa.</p>
+          <p>Un bloque no puede medir 30 direcciones. Solo 4, 8, 16, 32, 64 y así. Por eso a veces un grupo recibe un poco más de lo que pidió. El texto del resultado lo dice con los nombres que usted puso.</p>
+        </div>
+        <div class="esquema" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+      <div id="resultado" class="resultado" hidden></div>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>
